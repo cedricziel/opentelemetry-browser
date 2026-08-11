@@ -9,6 +9,7 @@
     "instrumentation",
     "console",
     "errors",
+    "frustration-signals",
     "navigation",
     "navigation-timing",
     "resource-timing",
@@ -37,7 +38,8 @@
     "./experimental/resource-timing": "./dist/resource-timing/index.js",
     "./experimental/user-action": "./dist/user-action/index.js",
     "./experimental/web-vitals": "./dist/web-vitals/index.js",
-    "./experimental/fetch": "./dist/fetch/index.js"
+    "./experimental/fetch": "./dist/fetch/index.js",
+    "./experimental/frustration-signals": "./dist/frustration-signals/index.js"
   },
   "sideEffects": false,
   "files": [
