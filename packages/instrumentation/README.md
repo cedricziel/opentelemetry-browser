@@ -21,6 +21,7 @@ npm install @opentelemetry/browser-instrumentation
 - [Console](#console) — automatic instrumentation for console API calls (log, warn, error, info, debug)
 - [Errors](#errors) — automatic instrumentation for unhandled errors and promise rejections
 - [Fetch](#fetch) — automatic instrumentation for request using the `fetch` API
+- [Frustration Signals](#frustration-signals) — automatic instrumentation for rage clicks, dead clicks, and error clicks
 
 ## Usage
 
@@ -346,6 +347,76 @@ Each `fetch` Span includes:
 | `server.port` | The port of the request's URL. |
 | `http.response.status_code` | HTTP response status code. |
 | `error.type` | If request failed. Describes a class of error the operation ended with. |
+
+---
+
+### Frustration Signals
+
+```typescript
+import { FrustrationSignalsInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/frustration-signals';
+```
+
+Provides automatic instrumentation for interactions that suggest a user is struggling with the page:
+
+- **Rage clicks** — several clicks landing on the same element in quick succession, usually a sign the UI isn't responding as expected.
+- **Dead clicks** — a click that produces no observable page reaction (no DOM mutation, scroll, or focus change).
+- **Error clicks** — a click immediately followed by an uncaught error or unhandled promise rejection.
+
+The detection heuristics are a simplified, self-contained adaptation of the approach used by existing RUM agents (notably [Datadog's `browser-sdk`](https://github.com/DataDog/browser-sdk)), which track page activity across a full click lifecycle using mutation and performance observers. This instrumentation only listens for clicks; it does not emit an event for plain clicks — pair it with [User Action](#user-action) if you also want those.
+
+#### Configuration
+
+```typescript
+new FrustrationSignalsInstrumentation({
+  // Which signals to capture. Default: all three.
+  signals: ['rage_click', 'dead_click', 'error_click'],
+
+  // Minimum clicks on the same target, within `rageClickMaxIntervalMs` of
+  // each other, to be considered a rage click. Default: 3.
+  rageClickMinClicks: 3,
+
+  // Maximum time (ms) between two clicks for them to be part of the same
+  // rage click cluster. Default: 1000.
+  rageClickMaxIntervalMs: 1000,
+
+  // Time (ms) to wait after a click for page activity before considering it
+  // a dead click. Default: 500.
+  deadClickTimeoutMs: 500,
+
+  // Time (ms) after a click during which an uncaught error or unhandled
+  // rejection is attributed to that click. Default: 1000.
+  errorClickTimeoutMs: 1000,
+
+  // Mutate the log record before it is emitted (e.g. attach custom attributes).
+  applyCustomLogRecordData: (logRecord) => {
+    logRecord.attributes = {
+      ...logRecord.attributes,
+      'app.user.role': 'admin',
+    };
+  },
+});
+```
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `signals` | `('rage_click' \| 'dead_click' \| 'error_click')[]` | all three | Which frustration signals to automatically capture. |
+| `rageClickMinClicks` | `number` | `3` | Minimum clicks on the same target, within `rageClickMaxIntervalMs`, to be considered a rage click. |
+| `rageClickMaxIntervalMs` | `number` | `1000` | Maximum time (ms) between two consecutive clicks for them to be part of the same rage click cluster. |
+| `deadClickTimeoutMs` | `number` | `500` | Time (ms) to wait after a click for page activity before considering it a dead click. |
+| `errorClickTimeoutMs` | `number` | `1000` | Time (ms) after a click during which an error is attributed to that click. |
+| `applyCustomLogRecordData` | `(logRecord: LogRecord) => void` | — | Hook to modify log records before they are emitted. Errors thrown from this hook are caught and logged via the instrumentation diag logger. |
+
+Elements where no reaction is expected on click — text inputs, textareas, selects, `contenteditable` regions, canvases, and links with an `href` — are never reported as dead clicks.
+
+#### Captured Attributes
+
+Each event includes `browser.tag_name`, `browser.css_selector`, and, when a source click is available, `browser.page.x` / `browser.page.y`. In addition:
+
+| Event | Attribute | Description |
+|-------|-----------|-------------|
+| `browser.frustration_signal.rage_click` | `browser.frustration_signal.click_count` | Number of clicks in the cluster. |
+| `browser.frustration_signal.rage_click` | `browser.frustration_signal.duration` | Time (ms) between the first and last click of the cluster. |
+| `browser.frustration_signal.error_click` | `exception.type`, `exception.message`, `exception.stacktrace` | The correlated error, when it is an `Error` instance. |
 
 ## Useful links
 
