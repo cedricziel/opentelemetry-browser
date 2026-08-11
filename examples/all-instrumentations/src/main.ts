@@ -5,6 +5,7 @@ import { NavigationTimingInstrumentation } from '@opentelemetry/browser-instrume
 import { ResourceTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/resource-timing';
 import { UserActionInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/user-action';
 import { WebVitalsInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/web-vitals';
+import { createSanitizationLogRecordProcessor } from '@opentelemetry/browser-sdk/sanitization';
 import {
   createDefaultSessionIdGenerator,
   createLocalStorageSessionStore,
@@ -32,9 +33,14 @@ const sessionManager = createSessionManager({
 });
 await sessionManager.start();
 
+// ── Sanitization ────────────────────────────────────────────────────────────
+// Runs after the session processor (session.id is exempt by default anyway)
+// and BEFORE the export processor, so redaction applies to what actually
+// leaves the browser.
 const loggerProvider = new LoggerProvider({
   processors: [
     createSessionLogRecordProcessor(sessionManager),
+    createSanitizationLogRecordProcessor(),
     new SimpleLogRecordProcessor({ exporter: new ConsoleLogRecordExporter() }),
   ],
 });
