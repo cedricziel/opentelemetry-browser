@@ -4,6 +4,12 @@
  */
 
 export type { ContextRegistry } from './ContextRegistry.ts';
+export {
+  ATTR_CSS_SELECTOR,
+  ATTR_PAGE_X,
+  ATTR_PAGE_Y,
+  ATTR_TAG_NAME,
+} from './clickAttributes.ts';
 export { getElementCSSSelector } from './getElementCSSSelector.ts';
 export { getElementXPath } from './getElementXPath.ts';
 export type { NetworkSpanData } from './NetworkContextRegistry.ts';
