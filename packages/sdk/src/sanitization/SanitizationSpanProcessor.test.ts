@@ -88,6 +88,36 @@ describe('SanitizationSpanProcessor', () => {
     expect(() => processor.onStart(span, undefined as any)).not.toThrow();
   });
 
+  it('onEnd does not mutate the span (mutating a ReadableSpan in onEnd is unsupported)', () => {
+    const provider = new TracerProvider();
+    const span = provider
+      .getTracer('sanitization-testing')
+      .startSpan('test-span') as Span;
+    span.setAttribute('password', 'hunter2');
+    const processor = new SanitizationSpanProcessor();
+
+    processor.onEnd(span);
+
+    expect(span.attributes).toEqual({ password: 'hunter2' });
+  });
+
+  it('onEnding redacts attributes on the still-mutable span before onEnd', () => {
+    const provider = new TracerProvider();
+    const span = provider
+      .getTracer('sanitization-testing')
+      .startSpan('test-span') as Span;
+    span.setAttribute('password', 'hunter2');
+    span.setAttribute('http.response.status_code', 200);
+    const processor = new SanitizationSpanProcessor();
+
+    processor.onEnding(span);
+
+    expect(span.attributes).toEqual({
+      password: '[REDACTED]',
+      'http.response.status_code': 200,
+    });
+  });
+
   it('shutdown is a no-op and does not throw error', async () => {
     const processor = new SanitizationSpanProcessor();
     await expect(processor.shutdown()).resolves.toBeUndefined();

@@ -18,10 +18,21 @@ import type { SanitizationConfig } from './types.ts';
  * reach downstream processors/exporters. See {@link sanitizeAttributes} for
  * the redaction rules.
  *
- * Runs in `onEnd` rather than `onStart` so it also catches attributes set
- * after the span started (e.g. a response status code set right before
- * `span.end()`), which is when most instrumentations attach the bulk of a
- * span's attributes.
+ * The OpenTelemetry trace SDK specification requires that a span not be
+ * modified in `onEnd` (it only receives a `ReadableSpan`, whose `attributes`
+ * are read-only). Sanitization therefore runs in `onEnding`, an optional
+ * hook `@opentelemetry/sdk-trace` (>=2.10.0, the version this package
+ * already requires) calls with the still-mutable `Span` right before
+ * `onEnd`, specifically so processors can rewrite attributes prior to
+ * export. It also runs late enough to catch attributes set after the span
+ * started (e.g. a response status code set right before `span.end()`),
+ * which is when most instrumentations attach the bulk of a span's
+ * attributes.
+ *
+ * `onEnding` is marked experimental by `@opentelemetry/sdk-trace` and may
+ * change in a minor release. `onEnd` is kept as a documented no-op rather
+ * than a mutation fallback, since mutating a `ReadableSpan` there is exactly
+ * the unsupported behavior this class avoids.
  */
 export class SanitizationSpanProcessor implements SpanProcessor {
   private _config: SanitizationConfig;
@@ -41,7 +52,20 @@ export class SanitizationSpanProcessor implements SpanProcessor {
    * @param span the Span that just started.
    */
   onStart(_span: Span, _parentContext: Context): void {
-    // no-op: attributes are sanitized in onEnd, see class docs.
+    // no-op: attributes are sanitized in onEnding, see class docs.
+  }
+
+  /**
+   * Called when a {@link Span} is ending, while it is still mutable, if the
+   * `span.isRecording()` returns true.
+   * @param span the Span that is ending.
+   */
+  onEnding(span: Span): void {
+    const sanitized = sanitizeAttributes(
+      span.attributes as Record<string, unknown>,
+      this._config,
+    );
+    span.setAttributes(sanitized as Attributes);
   }
 
   /**
@@ -49,13 +73,8 @@ export class SanitizationSpanProcessor implements SpanProcessor {
    * returns true.
    * @param span the Span that just ended.
    */
-  onEnd(span: ReadableSpan): void {
-    const attributes = span.attributes as Attributes;
-    const sanitized = sanitizeAttributes(
-      attributes as Record<string, unknown>,
-      this._config,
-    );
-    Object.assign(attributes, sanitized);
+  onEnd(_span: ReadableSpan): void {
+    // no-op: mutating a ReadableSpan here is unsupported, see class docs.
   }
 
   /**
