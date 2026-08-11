@@ -17,11 +17,29 @@ describe('sanitizeAttributes', () => {
     expect(result.API_KEY).toBe('[REDACTED]');
   });
 
-  it('does not redact exempt keys even if they match a key pattern', () => {
-    const result = sanitizeAttributes(
-      { 'session.id': 'sess-123' },
-      { keyPatterns: ['*session*'] },
-    );
+  it('matches the default no-wildcard-in-spec patterns against a namespaced key, not just a bare one', () => {
+    const result = sanitizeAttributes({
+      'user.password': 'hunter2',
+      'form.passwd': 'hunter2',
+      'login.pwd': 'hunter2',
+      'app.secret': 'shh',
+      'http.request.header.cookie': 'session=abc',
+      'http.response.header.set-cookie': 'session=abc',
+    });
+    expect(result).toEqual({
+      'user.password': '[REDACTED]',
+      'form.passwd': '[REDACTED]',
+      'login.pwd': '[REDACTED]',
+      'app.secret': '[REDACTED]',
+      'http.request.header.cookie': '[REDACTED]',
+      'http.response.header.set-cookie': '[REDACTED]',
+    });
+  });
+
+  it('does not redact exempt keys even if they match a default key pattern', () => {
+    // *session* is one of the default key patterns; session.id must stay
+    // readable via DEFAULT_EXEMPT_KEYS, checked before pattern matching.
+    const result = sanitizeAttributes({ 'session.id': 'sess-123' });
     expect(result['session.id']).toBe('sess-123');
   });
 
@@ -35,7 +53,24 @@ describe('sanitizeAttributes', () => {
       'url.full': 'https://example.com/path?api_key=abc123&foo=bar',
     });
     expect(result['url.full']).toBe(
-      'https://example.com/path?api_key=[REDACTED]&foo=bar',
+      'https://example.com/path?api_key=REDACTED&foo=bar',
+    );
+  });
+
+  it('redacts a sensitive query parameter in a bare query string (no leading "?", e.g. url.query)', () => {
+    const result = sanitizeAttributes({
+      'url.query': 'api_key=SECRET1&access_token=SECRET2',
+    });
+    expect(result['url.query']).toBe('api_key=REDACTED&access_token=REDACTED');
+  });
+
+  it('redacts the cloud-signed-URL query parameters named by the OpenTelemetry url attribute registry', () => {
+    const result = sanitizeAttributes({
+      'url.full':
+        'https://bucket.s3.amazonaws.com/key?X-Amz-Signature=abc&X-Amz-Credential=def&X-Amz-Security-Token=ghi&sig=jkl&X-Goog-Signature=mno',
+    });
+    expect(result['url.full']).toBe(
+      'https://bucket.s3.amazonaws.com/key?X-Amz-Signature=REDACTED&X-Amz-Credential=REDACTED&X-Amz-Security-Token=REDACTED&sig=REDACTED&X-Goog-Signature=REDACTED',
     );
   });
 
@@ -44,27 +79,44 @@ describe('sanitizeAttributes', () => {
       'log.body': 'forwarding request with header Bearer abcdef123456',
     });
     expect(result['log.body']).toBe(
-      'forwarding request with header Bearer [REDACTED]',
+      'forwarding request with header Bearer REDACTED',
     );
   });
 
-  it('redacts credentials embedded in a URL', () => {
+  it('redacts credentials embedded in a URL as REDACTED:REDACTED, matching the OpenTelemetry url.full guidance', () => {
     const result = sanitizeAttributes({
       'url.full': 'https://user:pass@example.com/path',
     });
-    expect(result['url.full']).toBe('https://[REDACTED]@example.com/path');
+    expect(result['url.full']).toBe(
+      'https://REDACTED:REDACTED@example.com/path',
+    );
   });
 
-  it('leaves non-string attribute values untouched', () => {
+  it('leaves non-string, non-array attribute values untouched', () => {
     const result = sanitizeAttributes({
       'http.response.status_code': 200,
       'browser.navigation.same_document': true,
-      'some.list': [1, 2, 3],
     });
     expect(result).toEqual({
       'http.response.status_code': 200,
       'browser.navigation.same_document': true,
-      'some.list': [1, 2, 3],
+    });
+  });
+
+  it('scans string elements of an array-valued attribute for value pattern matches', () => {
+    const result = sanitizeAttributes({
+      'http.request.header.x-forwarded-for': [
+        'https://user:pw@x.test/p?token=SECRET',
+        '10.0.0.1',
+      ],
+      'some.numbers': [1, 2, 3],
+    });
+    expect(result).toEqual({
+      'http.request.header.x-forwarded-for': [
+        'https://REDACTED:REDACTED@x.test/p?token=REDACTED',
+        '10.0.0.1',
+      ],
+      'some.numbers': [1, 2, 3],
     });
   });
 
