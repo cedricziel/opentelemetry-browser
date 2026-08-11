@@ -8,5 +8,6 @@ export default defineConfig({
     'logs/index': 'src/logs/index.ts',
     'traces/index': 'src/traces/index.ts',
     'session/index': 'src/session/index.ts',
+    'sanitization/index': 'src/sanitization/index.ts',
   },
 });
