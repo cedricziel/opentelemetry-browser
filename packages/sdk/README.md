@@ -423,6 +423,62 @@ startBrowserSdk({
 });
 ```
 
+## Sanitization
+
+Browser telemetry can end up carrying secrets that were never meant to leave the client: an API key in a query string, a session token echoed back in a URL, a password field captured by an over-eager instrumentation. The `@opentelemetry/browser-sdk/sanitization` subpath provides a `SpanProcessor`/`LogRecordProcessor` pair that redacts sensitive attributes before they reach downstream processors and exporters.
+
+Two complementary rules are applied to every span/log record attribute:
+
+- **Key matching** — if an attribute's key matches a wildcard pattern (e.g. `*token*`, `password`, `*auth*`), its value is fully replaced with `[REDACTED]`; the key itself is kept. The default pattern list is the minimum deny-list required by [Elastic's cross-agent `sanitize_field_names` spec](https://github.com/elastic/apm/blob/main/specs/agents/sanitization.md), adopted by several RUM/APM agents.
+- **Value scanning** — string attribute values (e.g. `url.full`) are scanned for sensitive substrings — URL credentials (`user:pass@host`), common sensitive query parameters (`api_key=`, `token=`, ...), and `Bearer`/`Basic` auth header values — and only the matched substring is redacted, leaving the rest of the value intact.
+
+Object-valued attributes (e.g. a captured map of `data-otel-*` element attributes) are sanitized one level deep.
+
+Example:
+
+```javascript
+import { startBrowserSdk } from '@opentelemetry/browser-sdk';
+import {
+  createSanitizationLogRecordProcessor,
+  createSanitizationSpanProcessor,
+} from '@opentelemetry/browser-sdk/sanitization';
+
+startBrowserSdk({
+  serviceName: 'my-service',
+  traces: {
+    processors: [createSanitizationSpanProcessor(), /* ...export processor */],
+  },
+  logs: {
+    processors: [createSanitizationLogRecordProcessor(), /* ...export processor */],
+  },
+});
+```
+
+The sanitization processors should be registered **before** the export processors, and after any other processor that might introduce sensitive attributes (e.g. the [session processors](#sessions), whose `session.id` attribute is exempt from the default key patterns — see below).
+
+Configuration is passed to the constructor / factory function:
+
+```javascript
+createSanitizationSpanProcessor({
+  // Wildcard patterns (using `*`) matched case-insensitively against attribute
+  // keys. Fully replaces the value with `[REDACTED]` on a match. Overrides the
+  // default list entirely rather than extending it.
+  keyPatterns: ['password', '*token*', '*my-custom-secret*'],
+
+  // Attribute keys that are never redacted, even if they match a keyPatterns
+  // entry. Default: ['session.id'].
+  exemptKeys: ['session.id'],
+
+  // Regular expression patterns matched against string attribute values,
+  // regardless of key. Only the matched substring is replaced.
+  valuePatterns: [
+    { name: 'custom', pattern: /ssn=\d{3}-\d{2}-\d{4}/g, replacement: 'ssn=[REDACTED]' },
+  ],
+});
+```
+
+`*session*` and `*principal*`, part of the minimum set in Elastic's spec, are intentionally left out of the default `keyPatterns` here because this SDK's own [session tracking](#sessions) sets a `session.id` attribute that a `*session*` pattern would otherwise redact by default. Add them back explicitly if you don't rely on that feature.
+
 ## Useful links
 
 - For more information on OpenTelemetry, visit: <https://opentelemetry.io/>
