@@ -1,6 +1,7 @@
 import './style.css';
 import { DiagConsoleLogger, DiagLogLevel, diag } from '@opentelemetry/api';
 import { logs } from '@opentelemetry/api-logs';
+import { FrustrationSignalsInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/frustration-signals';
 import { NavigationTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/navigation-timing';
 import { ResourceTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/resource-timing';
 import { UserActionInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/user-action';
@@ -43,6 +44,7 @@ logs.setGlobalLoggerProvider(loggerProvider);
 
 registerInstrumentations({
   instrumentations: [
+    new FrustrationSignalsInstrumentation(),
     new NavigationTimingInstrumentation(),
     new ResourceTimingInstrumentation({
       initiatorTypes: ['xmlhttprequest', 'fetch'],
