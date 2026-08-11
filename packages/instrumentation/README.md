@@ -358,11 +358,15 @@ import { FrustrationSignalsInstrumentation } from '@opentelemetry/browser-instru
 
 Provides automatic instrumentation for interactions that suggest a user is struggling with the page:
 
-- **Rage clicks** — several clicks landing on the same element in quick succession, usually a sign the UI isn't responding as expected.
-- **Dead clicks** — a click that produces no observable page reaction (no DOM mutation, scroll, or focus change).
-- **Error clicks** — a click immediately followed by an uncaught error or unhandled promise rejection.
+- **Rage clicks** — several clicks landing on the same element in quick succession, usually a sign the UI isn't responding as expected. A native double/triple click that changes the text selection (e.g. selecting a paragraph) is not reported as a rage click.
+- **Dead clicks** — a click that produces no observable page reaction (no DOM mutation, scroll, focus change, form control `input`/`change`, or text selection).
+- **Error clicks** — a click immediately followed by an uncaught error or unhandled promise rejection. A single error is attributed to only the most recently clicked pending element, not to every click still awaiting correlation.
 
 The detection heuristics are a simplified, self-contained adaptation of the approach used by existing RUM agents (notably [Datadog's `browser-sdk`](https://github.com/DataDog/browser-sdk)), which track page activity across a full click lifecycle using mutation and performance observers. This instrumentation only listens for clicks; it does not emit an event for plain clicks — pair it with [User Action](#user-action) if you also want those.
+
+The three signals are detected independently and are **not mutually exclusive** — a single interaction can emit more than one event. A rage click cluster whose first click also never produced a page reaction emits both `rage_click` and `dead_click`, similar to how Datadog's own model tags one action with multiple frustration types. To keep this from being pure noise, only the *first* click of an accumulating same-target sequence gets its own dead-click watch, so a burst doesn't also produce a `dead_click` per click.
+
+Dead click detection watches for activity via a single `document.body`-wide `MutationObserver` per watched click; it does not correlate *which* mutation was caused by the click, so unrelated background activity on a busy page can mask a real dead click. See the class docs (`instrumentation.ts`) for the full list of known trade-offs.
 
 #### Configuration
 
